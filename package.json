@@ -1,0 +1,23 @@
+{
+  "name": "ai-ascii-wallpapers",
+  "version": "1.0.0",
+  "description": "Wallpapers ASCII animados em tempo real para ChatGPT e Claude, com 110 temas, modo imagem/vídeo, reatividade à IA e Conversation Dial.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "icons": "node scripts/generate-icons.mjs",
+    "build": "node scripts/build.mjs",
+    "build:codex": "node scripts/build-codex.mjs",
+    "start:codex": "node bin/codex-wallpapers.mjs launch",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.mjs",
+    "zip": "node scripts/package-zip.mjs",
+    "package": "npm run icons && npm run build && npm run build:codex && npm run test && npm run zip"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.287",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.3"
+  },
+  "license": "MIT"
+}
