@@ -95,7 +95,7 @@ O executável pode ser informado com -App "C:\caminho\para\ChatGPT.exe".
 - Arquivos importados permanecem no IndexedDB local; não são enviados a servidores.
 - Não há telemetria, coleta de prompts ou upload de conversas.
 - O launcher consulta apenas http://127.0.0.1:<porta> e rejeita endpoints WebSocket externos.
-- A injeção exige sinais observáveis da interface Codex e não registra scripts persistentes para todas as navegações.
+- A injeção exige que o processo que escuta a porta seja identificado como ChatGPT/Codex, além de sinais observáveis da interface Codex; não registra scripts persistentes para todas as navegações.
 - O projeto não altera arquivos de instalação nem usa APIs privadas do runtime do agente.
 
 ## Desenvolvimento
