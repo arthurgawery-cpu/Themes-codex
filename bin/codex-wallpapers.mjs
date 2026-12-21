@@ -180,16 +180,16 @@ async function cdpSend(wsUrl, method, params = {}) {
 function codexProbeExpression() {
   return [
     '(() => {',
-    '  const name = (element) => [element.getAttribute("aria-label"), element.getAttribute("title"), element.innerText, element.textContent].filter(Boolean).join(" ").replace(/\\\\s+/g, " ").trim();',
+    '  const name = (element) => [element.getAttribute("aria-label"), element.getAttribute("title"), element.innerText, element.textContent].filter(Boolean).join(" ").replace(/\\s+/g, " ").trim();',
     '  const navItems = Array.from(document.querySelectorAll("nav, [role=navigation], [role=tab], button, [role=button]"));',
     '  const controls = Array.from(document.querySelectorAll("button, [role=button], a"));',
-    '  const codexLabel = /\\\\bcodex\\\\b/i.test(document.title) || navItems.some((element) => /^codex$/i.test(name(element)) || (/\\\\bcodex\\\\b/i.test(name(element)) && (element.closest("nav, [role=navigation]") || element.getAttribute("role") === "tab")));',
+    '  const codexLabel = /\\bcodex\\b/i.test(document.title) || navItems.some((element) => /^codex$/i.test(name(element)) || (/\\bcodex\\b/i.test(name(element)) && (element.closest("nav, [role=navigation]") || element.getAttribute("role") === "tab")));',
     '  const taskAction = controls.some((element) => /new task|start task|create task|new thread|nova tarefa|iniciar tarefa|criar tarefa|nova conversa|nova thread/i.test(name(element)));',
     '  const host = location.hostname.toLowerCase();',
     '  const officialHost = host === "chatgpt.com" || host.endsWith(".chatgpt.com");',
     '  return { title: document.title, url: location.href, host, codexLabel, taskAction, installed: !!window.__aiAsciiWallpapersCodexLoaded };',
     '})()',
-  ].join('\\n');
+  ].join("\\n");
 }
 
 async function inspectTarget(target) {
