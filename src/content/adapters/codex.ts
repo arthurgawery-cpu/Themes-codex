@@ -185,6 +185,6 @@ export class CodexAdapter implements PlatformAdapter {
       '[aria-current="page"], [aria-selected="true"], [aria-pressed="true"] { outline-color: ' + theme.accent + ' !important; }',
       '::selection { background: ' + hexToRgba(theme.accent, 0.32) + ' !important; }',
       layout,
-    ].join('\\n');
+    ].join('\n');
   }
 }
