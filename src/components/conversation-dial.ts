@@ -36,6 +36,8 @@ export class ConversationDialUI {
 
     this.panel = document.createElement('div');
     this.panel.className = 'dial-panel';
+    this.panel.setAttribute('role', 'dialog');
+    this.panel.setAttribute('aria-label', 'Conversation Dial do Codex');
     this.panel.addEventListener('pointerenter', () => this.cancelHide());
     this.panel.addEventListener('pointerleave', () => this.scheduleHide());
     this.zone.addEventListener('pointerleave', () => this.scheduleHide());
