@@ -1,92 +1,117 @@
 import type { CalmBounds, ConversationItem, Preferences, ThemePalette } from '../../types';
 import { getChatWidthValue, hexToRgba, type PlatformAdapter } from './types';
 
-function isElementVisible(el: Element | null): el is HTMLElement {
-  if (!el || !(el instanceof HTMLElement)) return false;
-  const style = getComputedStyle(el);
+function isElementVisible(element: Element | null): element is HTMLElement {
+  if (!(element instanceof HTMLElement)) return false;
+  const style = getComputedStyle(element);
   if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return false;
-  const rect = el.getBoundingClientRect();
+  const rect = element.getBoundingClientRect();
   return rect.width > 0 && rect.height > 0;
 }
 
+function accessibleName(element: Element): string {
+  const html = element as HTMLElement;
+  return [
+    element.getAttribute('aria-label'),
+    element.getAttribute('title'),
+    html.innerText,
+    element.textContent,
+  ].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+}
+
+function getMainRegion(): HTMLElement | null {
+  return document.querySelector('main, [role="main"]');
+}
+
+function getSidebarRegions(): HTMLElement[] {
+  return Array.from(document.querySelectorAll('aside, [role="complementary"], nav, [role="navigation"]'))
+    .filter((element): element is HTMLElement => element instanceof HTMLElement);
+}
+
+function isConversationRoute(href: string): boolean {
+  try {
+    const url = new URL(href, window.location.href);
+    if (url.origin !== window.location.origin) return false;
+    return /\/(threads?|tasks?)\/[^/]+/i.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
 export class CodexAdapter implements PlatformAdapter {
-  readonly id = 'chatgpt' as const;
+  readonly id = 'codex' as const;
   readonly label = 'Codex';
 
   isGenerating(): boolean {
-    const selectors = [
-      'button[data-testid="stop-button"]',
-      'button[aria-label*="Stop" i]',
-      'button[aria-label*="Cancel" i]',
-      'button[aria-label*="Parar" i]',
-      'button[aria-label*="Interrupt" i]',
-      '[data-is-streaming="true"]',
-      '[data-state="streaming"]',
-    ];
-    for (const sel of selectors) {
-      const btn = document.querySelector(sel);
-      if (isElementVisible(btn)) return true;
-    }
-    return false;
+    const main = getMainRegion() || document.body;
+    const controls = Array.from(main.querySelectorAll('button, [role="button"]'));
+    return controls.some((element) => {
+      if (!isElementVisible(element)) return false;
+      return /\b(stop|cancel|interrupt|parar|cancelar|interromper)\b/i.test(accessibleName(element));
+    });
   }
 
   isSidebarOpen(): boolean {
-    const sidebar =
-      document.querySelector('aside[data-sidebar]') ||
-      document.querySelector('nav[aria-label*="thread" i]') ||
-      document.querySelector('nav[aria-label*="history" i]') ||
-      document.querySelector('nav[aria-label*="Chat history" i]') ||
-      document.querySelector('div[data-testid="sidebar"]') ||
-      document.querySelector('aside');
-    if (!isElementVisible(sidebar)) return false;
-    const rect = sidebar.getBoundingClientRect();
-    return rect.width > 90 && rect.right > 60;
+    const sidebar = getSidebarRegions().find((element) => {
+      const name = accessibleName(element);
+      return element.tagName === 'ASIDE' ||
+        /(project|thread|task|conversation|sidebar|projeto|tarefa|conversa)/i.test(name);
+    });
+    if (!isElementVisible(sidebar || null)) return false;
+    const rect = sidebar!.getBoundingClientRect();
+    return rect.width >= 100 && rect.right > 48;
   }
 
   isEmptyChat(): boolean {
-    const turns = document.querySelectorAll(
-      '[data-testid^="conversation-turn-"], [data-message-author-role], article, [data-thread-item]'
+    const main = getMainRegion();
+    if (!main) return true;
+    const activity = main.querySelector(
+      'article, [role="article"], [data-message-id], [data-item-id], [data-turn-id]'
     );
-    return turns.length === 0;
+    if (activity) return false;
+    return (main.innerText || '').trim().length < 80;
   }
 
   getCalmBounds(): CalmBounds | null {
-    const main = document.querySelector('main') || document.querySelector('[role="main"]') || document.body;
+    const main = getMainRegion();
+    if (!main) return null;
     const rect = main.getBoundingClientRect();
-    const colWidth = Math.min(rect.width * 0.72, 860);
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const columnWidth = Math.min(rect.width * 0.72, 860);
     const center = rect.left + rect.width / 2;
     return {
-      l: Math.max(rect.left, center - colWidth / 2),
-      r: Math.min(rect.right, center + colWidth / 2),
-      t: 44,
+      l: Math.max(rect.left, center - columnWidth / 2),
+      r: Math.min(rect.right, center + columnWidth / 2),
+      t: Math.max(0, rect.top),
     };
   }
 
   getConversations(): ConversationItem[] {
-    const seen = new Set<string>();
     const items: ConversationItem[] = [];
-    const selectors = [
-      'a[href*="/c/"]',
-      'a[href*="/threads/"]',
-      'a[href*="/thread/"]',
-      'nav button[data-thread-id]',
-      'aside a[href]',
-    ];
-    let idx = 0;
-    for (const sel of selectors) {
-      for (const el of document.querySelectorAll(sel)) {
-        const href = el instanceof HTMLAnchorElement ? el.href : '';
-        const dataId = el.getAttribute('data-thread-id') || '';
-        const key = href || dataId;
-        if (!key || seen.has(key)) continue;
-        const title = (el.textContent || el.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ');
-        if (!title || title.length < 2 || title.length > 120) continue;
+    const seen = new Set<string>();
+    let index = 0;
+
+    for (const region of getSidebarRegions()) {
+      const elements = Array.from(region.querySelectorAll(
+        'a[href], button[data-thread-id], [role="button"][data-thread-id]'
+      ));
+      for (const element of elements) {
+        const href = element instanceof HTMLAnchorElement ? element.href : '';
+        const threadId = element.getAttribute('data-thread-id') || '';
+        const key = href || threadId;
+        if (!key || seen.has(key) || (href && !isConversationRoute(href))) continue;
+        if (!isElementVisible(element)) continue;
+
+        const title = accessibleName(element);
+        if (!title || title.length < 2 ||
+            /^(new task|new thread|nova tarefa|nova conversa)$/i.test(title)) continue;
+
         seen.add(key);
         items.push({
-          id: dataId || key,
+          id: threadId || key,
           title: title.slice(0, 80),
-          url: href || `#thread:${dataId}`,
-          index: idx++,
+          url: href || '#thread:' + encodeURIComponent(threadId),
+          index: index++,
         });
         if (items.length >= 40) return items;
       }
@@ -96,152 +121,70 @@ export class CodexAdapter implements PlatformAdapter {
 
   navigateTo(url: string): void {
     if (url.startsWith('#thread:')) {
-      const id = url.slice('#thread:'.length);
-      const btn = document.querySelector(`button[data-thread-id="${CSS.escape(id)}"]`) as HTMLElement | null;
-      if (btn) btn.click();
+      const id = decodeURIComponent(url.slice('#thread:'.length));
+      const button = Array.from(document.querySelectorAll('[data-thread-id]')).find(
+        (element) => element.getAttribute('data-thread-id') === id
+      ) as HTMLElement | undefined;
+      if (button && isElementVisible(button)) button.click();
       return;
     }
+
+    if (!isConversationRoute(url)) return;
+    const normalized = new URL(url, window.location.href).href;
     const link = Array.from(document.querySelectorAll('a[href]')).find(
-      (a) => a instanceof HTMLAnchorElement && a.href === url
-    ) as HTMLAnchorElement | undefined;
-    if (link) link.click();
-    else window.location.assign(url);
+      (element) => element instanceof HTMLAnchorElement && element.href === normalized
+    );
+    if (link && isElementVisible(link)) link.click();
+    else window.location.assign(normalized);
   }
 
   startNewChat(): void {
-    const btn =
-      (document.querySelector('button[aria-label*="New thread" i]') as HTMLElement | null) ||
-      (document.querySelector('button[aria-label*="New chat" i]') as HTMLElement | null) ||
-      (document.querySelector('button[data-testid="create-new-chat-button"]') as HTMLElement | null) ||
-      (document.querySelector('a[href="/"]') as HTMLElement | null);
-    if (btn) btn.click();
+    const create = Array.from(document.querySelectorAll('button, a, [role="button"]')).find(
+      (element) => isElementVisible(element) &&
+        /(new task|new thread|start task|create task|nova tarefa|iniciar tarefa|criar tarefa)/i.test(accessibleName(element))
+    ) as HTMLElement | undefined;
+    create?.click();
   }
 
   buildThemeAppCSS(theme: ThemePalette, prefs: Preferences): string {
     const alpha = prefs.transparency;
-    const panelBg = hexToRgba(theme.panel, Math.min(0.95, alpha * 0.92));
-    const chromeBg = hexToRgba(theme.chrome, Math.min(0.92, alpha * 0.84));
-    const cardBg = hexToRgba(theme.card, Math.min(0.96, alpha * 0.94));
-    const borderCol = hexToRgba(theme.border, theme.light ? 0.55 : 0.45);
-    const widthCss = getChatWidthValue(prefs.chatWidth);
-    const textScale = prefs.textScale;
+    const panel = hexToRgba(theme.panel, Math.min(0.95, alpha * 0.92));
+    const chrome = hexToRgba(theme.chrome, Math.min(0.92, alpha * 0.84));
+    const card = hexToRgba(theme.card, Math.min(0.96, alpha * 0.94));
+    const border = hexToRgba(theme.border, theme.light ? 0.55 : 0.45);
+    const width = getChatWidthValue(prefs.chatWidth);
+    const scale = prefs.textScale;
 
-    const layoutRules = `
-      ${widthCss ? `
-      main [data-testid^="conversation-turn-"] > div,
-      main article > div,
-      main form {
-        max-width: ${widthCss} !important;
-      }` : ''}
-      ${Math.abs(textScale - 1) > 0.01 ? `
-      main .markdown,
-      main [data-message-author-role],
-      main pre,
-      main p {
-        font-size: calc(1rem * ${textScale.toFixed(2)}) !important;
-      }` : ''}
-    `;
+    const layout =
+      (width
+        ? 'main article, main [role="article"], main form { max-width: ' + width + ' !important; }'
+        : '') +
+      (Math.abs(scale - 1) > 0.01
+        ? 'main article, main [role="article"], main [role="textbox"], main p, main pre { font-size: calc(1rem * ' + scale.toFixed(2) + ') !important; }'
+        : '');
 
     if (!prefs.themeApp) {
-      return `
-        html, body, #root, #__next,
-        main,
-        [role="main"],
-        [class*="bg-token-main-surface-primary"],
-        [class*="bg-surface"] {
-          background-color: transparent !important;
-          background-image: none !important;
-        }
-        ${layoutRules}
-      `;
+      return 'html, body, #root, main, [role="main"] { background-color: transparent !important; background-image: none !important; }' + layout;
     }
 
-    return `
-      :root {
-        --ai-ascii-sky: ${theme.sky};
-        --ai-ascii-panel: ${panelBg};
-        --ai-ascii-card: ${cardBg};
-        --ai-ascii-fg: ${theme.fg};
-        --ai-ascii-muted: ${theme.muted};
-        --ai-ascii-border: ${borderCol};
-        --ai-ascii-accent: ${theme.accent};
-        --color-token-main-surface-primary: transparent;
-        --color-token-sidebar-surface-primary: ${chromeBg};
-        --color-token-main-surface-secondary: ${cardBg};
-      }
-
-      html, body, #root, #__next {
-        background-color: transparent !important;
-        color: ${theme.fg} !important;
-      }
-
-      main,
-      [role="main"],
-      [class*="composer-parent"],
-      [class*="bg-token-main-surface-primary"],
-      .bg-token-main-surface-primary {
-        background-color: transparent !important;
-        background-image: none !important;
-      }
-
-      aside,
-      nav[aria-label*="thread" i],
-      nav[aria-label*="history" i],
-      nav[aria-label*="Chat history" i],
-      div[data-testid="sidebar"],
-      .bg-token-sidebar-surface-primary,
-      [class*="bg-token-sidebar-surface-primary"] {
-        background-color: ${chromeBg} !important;
-        backdrop-filter: blur(14px) saturate(1.15) !important;
-        border-right: 1px solid ${borderCol} !important;
-        color: ${theme.fg} !important;
-      }
-
-      header,
-      main header,
-      header[class*="sticky"] {
-        background-color: ${hexToRgba(theme.chrome, Math.min(0.84, alpha * 0.72))} !important;
-        backdrop-filter: blur(12px) !important;
-        border-bottom: 1px solid ${hexToRgba(theme.border, 0.28)} !important;
-      }
-
-      main form [class*="rounded-3xl"],
-      main form [class*="rounded-[28px]"],
-      main form [class*="rounded-2xl"],
-      [data-testid="composer-background"],
-      .bg-token-main-surface-secondary,
-      textarea[data-testid="prompt-textarea"] {
-        background-color: ${cardBg} !important;
-        border-color: ${borderCol} !important;
-        backdrop-filter: blur(16px) !important;
-        color: ${theme.fg} !important;
-      }
-
-      [data-message-author-role="user"] > div {
-        background-color: ${hexToRgba(theme.card, Math.min(0.92, alpha * 0.9))} !important;
-        border: 1px solid ${hexToRgba(theme.border, 0.35)} !important;
-        color: ${theme.fg} !important;
-      }
-
-      [role="menu"],
-      [role="listbox"],
-      [role="dialog"],
-      [data-radix-popper-content-wrapper] > div {
-        background-color: ${panelBg} !important;
-        border: 1px solid ${borderCol} !important;
-        backdrop-filter: blur(18px) !important;
-        color: ${theme.fg} !important;
-      }
-
-      ::-webkit-scrollbar-thumb {
-        background-color: ${hexToRgba(theme.muted, 0.35)} !important;
-        border-radius: 999px !important;
-      }
-      ::-webkit-scrollbar-track {
-        background: transparent !important;
-      }
-
-      ${layoutRules}
-    `;
+    return [
+      ':root { color-scheme: ' + (theme.light ? 'light' : 'dark') + '; --codex-wallpaper-sky: ' + theme.sky +
+        '; --codex-wallpaper-panel: ' + panel + '; --codex-wallpaper-card: ' + card +
+        '; --codex-wallpaper-fg: ' + theme.fg + '; --codex-wallpaper-muted: ' + theme.muted +
+        '; --codex-wallpaper-border: ' + border + '; --codex-wallpaper-accent: ' + theme.accent + '; }',
+      'html, body, #root, main, [role="main"] { background-color: transparent !important; background-image: none !important; color: ' + theme.fg + ' !important; }',
+      'aside, [role="complementary"], nav, [role="navigation"] { background-color: ' + chrome +
+        ' !important; background-image: none !important; backdrop-filter: blur(14px) saturate(1.12) !important; border-color: ' + border + ' !important; color: ' + theme.fg + ' !important; }',
+      'header { background-color: ' + hexToRgba(theme.chrome, Math.min(0.84, alpha * 0.72)) +
+        ' !important; backdrop-filter: blur(12px) !important; border-color: ' + hexToRgba(theme.border, 0.28) +
+        ' !important; color: ' + theme.fg + ' !important; }',
+      'textarea, input, [contenteditable="true"], [role="textbox"] { background-color: ' + card +
+        ' !important; border-color: ' + border + ' !important; color: ' + theme.fg + ' !important; }',
+      '[role="menu"], [role="listbox"], [role="dialog"], [role="popover"] { background-color: ' + panel +
+        ' !important; border: 1px solid ' + border + ' !important; backdrop-filter: blur(18px) !important; color: ' + theme.fg + ' !important; }',
+      '[aria-current="page"], [aria-selected="true"], [aria-pressed="true"] { outline-color: ' + theme.accent + ' !important; }',
+      '::selection { background: ' + hexToRgba(theme.accent, 0.32) + ' !important; }',
+      layout,
+    ].join('\n');
   }
 }

@@ -6,9 +6,15 @@ param(
 
 Set-Location $PSScriptRoot
 
-if (-not (Test-Path "dist-codex/codex-wallpapers.js")) {
-  Write-Host "Gerando bundle para Codex Desktop..."
+if (Test-Path "node_modules/.bin/esbuild") {
+  Write-Host "Gerando bundle atualizado para Codex Desktop..."
   npm run build:codex
+} elseif (-not (Test-Path "dist-codex/codex-wallpapers.js")) {
+  Write-Host "Instalando dependências de build..."
+  npm install --no-audit --no-fund
+  npm run build:codex
+} else {
+  Write-Host "Usando o bundle desktop pré-compilado."
 }
 
 if ($Attach) {

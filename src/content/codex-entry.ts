@@ -107,6 +107,12 @@ async function bootstrapCodex(): Promise<void> {
 
   const picker = new ThemePickerUI(shadow, prefs, {
     onSelectTheme: (themeId) => updatePrefs({ theme: themeId, paused: false }),
+    onToggleFavorite: (themeId) => {
+      const favorites = prefs.favorites.includes(themeId)
+        ? prefs.favorites.filter((id) => id !== themeId)
+        : [...prefs.favorites, themeId];
+      updatePrefs({ favorites });
+    },
     onTogglePause: () => updatePrefs({ paused: !prefs.paused }),
     onTurnOff: () => updatePrefs({ theme: 'off' }),
     onShuffle: shuffleTheme,

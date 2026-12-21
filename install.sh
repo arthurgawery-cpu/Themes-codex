@@ -8,13 +8,13 @@ BIN_DIR="${HOME}/.local/bin"
 echo "=== Themes-codex — Instalador para Linux / macOS ==="
 
 if ! command -v node >/dev/null 2>&1; then
-  echo "Erro: Node.js 18+ não encontrado. Instale o Node.js e tente novamente."
+  echo "Erro: Node.js 22+ não encontrado. Instale o Node.js e tente novamente."
   exit 1
 fi
 
 NODE_MAJOR="$(node -p "process.versions.node.split('.')[0]")"
-if [ "$NODE_MAJOR" -lt 18 ]; then
-  echo "Erro: Node.js 18+ é necessário (detectado v$(node -v))."
+if [ "$NODE_MAJOR" -lt 22 ]; then
+  echo "Erro: Node.js 22+ é necessário (detectado v$(node -v))."
   exit 1
 fi
 

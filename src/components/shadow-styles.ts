@@ -24,7 +24,7 @@ export const SHARED_SHADOW_CSS = `
   /* Floating Themes Button */
   .fab-btn {
     position: fixed;
-    top: 14px;
+    top: 62px;
     right: 16px;
     z-index: 2147483600;
     display: inline-flex;
@@ -84,7 +84,7 @@ export const SHARED_SHADOW_CSS = `
   /* Docked Right Theme Picker */
   .picker {
     position: fixed;
-    top: 56px;
+    top: 104px;
     right: 16px;
     bottom: 16px;
     width: min(370px, calc(100vw - 32px));
@@ -210,7 +210,7 @@ export const SHARED_SHADOW_CSS = `
 
   .tabs {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 4px;
     background: var(--card);
     padding: 3px;
@@ -284,7 +284,40 @@ export const SHARED_SHADOW_CSS = `
     display: none;
   }
 
+  .choice-wrap {
+    position: relative;
+    min-width: 0;
+  }
+
+  .choice-favorite {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    z-index: 2;
+    width: 25px;
+    height: 25px;
+    border: 1px solid rgba(255,255,255,0.24);
+    border-radius: 7px;
+    background: rgba(8,12,18,0.72);
+    color: #fff;
+    font-size: 17px;
+    line-height: 1;
+    cursor: pointer;
+    backdrop-filter: blur(8px);
+  }
+
+  .choice-favorite[aria-pressed="true"] {
+    color: #ffd166;
+    border-color: rgba(255,209,102,0.7);
+  }
+
+  .choice-favorite:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
   .choice {
+    width: 100%;
     position: relative;
     display: flex;
     flex-direction: column;
@@ -690,20 +723,23 @@ export const SHARED_SHADOW_CSS = `
     left: 10px;
     top: 50%;
     transform: translateY(-50%) translateX(-16px) scale(0.96);
-    width: 290px;
-    max-height: 76vh;
+    width: min(340px, calc(100vw - 24px), calc(100vh - 24px));
+    height: auto;
+    aspect-ratio: 1;
     z-index: 2147483615;
-    border-radius: 18px;
+    border-radius: 50%;
     border: 1px solid var(--border);
     background: var(--panel);
     backdrop-filter: blur(22px) saturate(1.25);
     box-shadow: var(--shadow);
-    padding: 12px;
+    padding: clamp(24px, 7%, 34px);
     display: flex;
     flex-direction: column;
+    justify-content: center;
     gap: 8px;
     opacity: 0;
     pointer-events: none;
+    overflow: hidden;
     transition: opacity 0.16s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
@@ -733,12 +769,15 @@ export const SHARED_SHADOW_CSS = `
   .dial-list {
     position: relative;
     overflow-y: auto;
-    max-height: 52vh;
+    min-height: 0;
+    flex: 1;
+    max-height: none;
     display: flex;
     flex-direction: column;
     gap: 4px;
-    padding-left: 8px;
-    border-left: 2px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+    padding: 2px 5px;
+    border-left: 0;
+    scrollbar-width: thin;
   }
 
   .dial-item {
@@ -747,7 +786,7 @@ export const SHARED_SHADOW_CSS = `
     color: var(--fg);
     padding: 7px 10px;
     border-radius: 10px;
-    text-align: left;
+    text-align: center;
     font-size: 12px;
     white-space: nowrap;
     overflow: hidden;
@@ -759,7 +798,7 @@ export const SHARED_SHADOW_CSS = `
   .dial-item:hover {
     background: var(--card-hover);
     border-color: var(--accent);
-    transform: translateX(4px);
+    transform: scale(1.015);
   }
 
   .dial-sort {

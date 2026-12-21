@@ -4,6 +4,7 @@ import type { Preferences, ThemeCategoryId, ThemeFilterTab, ThemePalette } from 
 
 export interface ThemePickerCallbacks {
   onSelectTheme: (themeId: string) => void;
+  onToggleFavorite: (themeId: string) => void;
   onTogglePause: () => void;
   onTurnOff: () => void;
   onShuffle: () => void;
@@ -30,6 +31,7 @@ export class ThemePickerUI {
   private pauseBtn: HTMLButtonElement;
   private tabButtons = new Map<ThemeFilterTab, HTMLButtonElement>();
   private cardMap = new Map<string, HTMLButtonElement>();
+  private favoriteMap = new Map<string, HTMLButtonElement>();
   private previewCanvases = new Map<string, { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; theme: ThemePalette }>();
   private sectionEls = new Map<ThemeCategoryId, { head: HTMLButtonElement; grid: HTMLDivElement; count: HTMLSpanElement; cards: HTMLButtonElement[] }>();
 
@@ -129,6 +131,7 @@ export class ThemePickerUI {
       ['dark', 'Dark'],
       ['light', 'Light'],
       ['minimal', 'Minimal'],
+      ['favorites', 'Favorites'],
     ];
     for (const [id, label] of tabs) {
       const btn = document.createElement('button');
@@ -282,10 +285,26 @@ export class ThemePickerUI {
           this.callbacks.onSelectTheme(theme.id);
         });
 
+        const wrapper = document.createElement('div');
+        wrapper.className = 'choice-wrap';
+        const favorite = document.createElement('button');
+        favorite.className = 'choice-favorite';
+        favorite.type = 'button';
+        favorite.textContent = '☆';
+        favorite.title = 'Adicionar aos favoritos';
+        favorite.setAttribute('aria-label', 'Adicionar ' + theme.name + ' aos favoritos');
+        favorite.setAttribute('aria-pressed', 'false');
+        favorite.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          this.callbacks.onToggleFavorite(theme.id);
+        });
+        wrapper.append(card, favorite);
         this.observer?.observe(card);
         this.cardMap.set(theme.id, card);
+        this.favoriteMap.set(theme.id, favorite);
         cards.push(card);
-        grid.appendChild(card);
+        grid.appendChild(wrapper);
       }
 
       head.addEventListener('click', () => {
@@ -351,6 +370,7 @@ export class ThemePickerUI {
         if (this.activeTab === 'dark' && theme.light) match = false;
         if (this.activeTab === 'light' && !theme.light) match = false;
         if (this.activeTab === 'minimal' && theme.category !== 'minimal' && theme.category !== 'glass') match = false;
+        if (this.activeTab === 'favorites' && !this.prefs.favorites.includes(theme.id)) match = false;
 
         if (match && q) {
           const hay = `${theme.name} ${theme.id} ${theme.category} ${theme.tags.join(' ')}`.toLowerCase();
@@ -358,6 +378,7 @@ export class ThemePickerUI {
         }
 
         card.style.display = match ? 'flex' : 'none';
+        if (card.parentElement) card.parentElement.style.display = match ? 'block' : 'none';
         if (match) catVisible++;
       }
 
@@ -442,8 +463,18 @@ export class ThemePickerUI {
     this.pauseBtn.innerHTML = prefs.paused ? PLAY_ICON : PAUSE_ICON;
     this.pauseBtn.classList.toggle('active', prefs.paused);
 
+    if (this.activeTab === 'favorites') this.applyFilter();
+
     for (const [id, card] of this.cardMap) {
       card.classList.toggle('selected', id === prefs.theme);
+      const favorite = this.favoriteMap.get(id);
+      const isFavorite = prefs.favorites.includes(id);
+      if (favorite) {
+        favorite.textContent = isFavorite ? '★' : '☆';
+        favorite.title = isFavorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos';
+        favorite.setAttribute('aria-label', (isFavorite ? 'Remover ' : 'Adicionar ') + getTheme(id).name + ' ' + (isFavorite ? 'dos' : 'aos') + ' favoritos');
+        favorite.setAttribute('aria-pressed', String(isFavorite));
+      }
     }
   }
 

@@ -51,8 +51,8 @@ export function normalizePrefs(raw: Partial<Preferences> | null | undefined): Pr
   merged.contrast = clamp(Number(merged.contrast) || 1.05, 0.5, 1.8);
   merged.speed = clamp(Number(merged.speed) || 1.0, 0.1, 2.5);
   merged.opacity = clamp(Number(merged.opacity) || 0.95, 0.1, 1.0);
-  merged.saturation = clamp(Number(merged.saturation) ?? 1.05, 0, 2.0);
-  merged.customDim = clamp(Number(merged.customDim) ?? 0.35, 0, 0.85);
+  merged.saturation = clamp(Number(merged.saturation) || 1.05, 0, 2.0);
+  merged.customDim = clamp(Number(merged.customDim) || 0.35, 0, 0.85);
   merged.customContrast = clamp(Number(merged.customContrast) || 1.15, 0.5, 2.0);
   merged.transparency = clamp(Number(merged.transparency) || 0.72, 0.2, 0.98);
   merged.textScale = clamp(Number(merged.textScale) || 1.0, 0.85, 1.25);
@@ -60,29 +60,15 @@ export function normalizePrefs(raw: Partial<Preferences> | null | undefined): Pr
   merged.reactionIntensity = clamp(Number(merged.reactionIntensity) || 1.0, 0.2, 2.0);
   merged.targetFps = Math.round(clamp(Number(merged.targetFps) || 30, 15, 60));
   if (!Array.isArray(merged.favorites)) merged.favorites = [];
+  else merged.favorites = [...new Set(merged.favorites.filter((value) => typeof value === 'string'))];
   return merged;
 }
 
-function clamp(v: number, min: number, max: number): number {
-  return v < min ? min : v > max ? max : v;
-}
-
-function hasChromeStorage(): boolean {
-  return typeof chrome !== 'undefined' && !!chrome.storage?.local;
+function clamp(value: number, min: number, max: number): number {
+  return value < min ? min : value > max ? max : value;
 }
 
 export async function loadPreferences(): Promise<Preferences> {
-  if (hasChromeStorage()) {
-    return new Promise((resolve) => {
-      try {
-        chrome.storage.local.get(PREFS_KEY, (data) => {
-          resolve(normalizePrefs(data?.[PREFS_KEY] as Partial<Preferences>));
-        });
-      } catch {
-        resolve(normalizePrefs(null));
-      }
-    });
-  }
   try {
     const raw = localStorage.getItem(PREFS_KEY);
     return normalizePrefs(raw ? (JSON.parse(raw) as Partial<Preferences>) : null);
@@ -93,30 +79,9 @@ export async function loadPreferences(): Promise<Preferences> {
 
 export async function savePreferences(prefs: Preferences): Promise<void> {
   const clean = normalizePrefs(prefs);
-  if (hasChromeStorage()) {
-    return new Promise((resolve) => {
-      try {
-        chrome.storage.local.set({ [PREFS_KEY]: clean }, () => resolve());
-      } catch {
-        resolve();
-      }
-    });
-  }
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify(clean));
   } catch {
-    // ignore quota errors
+    // O WebView pode estar sem espaço; a sessão atual continua funcionando.
   }
-}
-
-export function onPreferencesChanged(cb: (prefs: Preferences) => void): () => void {
-  if (!hasChromeStorage() || !chrome.storage?.onChanged) {
-    return () => {};
-  }
-  const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
-    if (area !== 'local' || !changes[PREFS_KEY]) return;
-    cb(normalizePrefs(changes[PREFS_KEY].newValue as Partial<Preferences>));
-  };
-  chrome.storage.onChanged.addListener(listener);
-  return () => chrome.storage.onChanged.removeListener(listener);
 }
