@@ -254,8 +254,9 @@ function verifyMacListener(port) {
     const output = execFileSync('lsof', [
       '-nP', '-iTCP:' + port, '-sTCP:LISTEN',
     ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const loopbackPattern = new RegExp('(?:127\\.0\\.0\\.1|localhost):' + port + '(?:\\s|$)', 'i');
     for (const line of output.split('\n').slice(1)) {
-      if (!/(?:127\.0\.0\.1|localhost):' + port + '(?:\s|$)/i.test(line)) continue;
+      if (!loopbackPattern.test(line)) continue;
       const fields = line.trim().split(/\s+/);
       if (isChatGptExecutable(fields[0])) {
         return { verified: true, executable: fields[0] + ' (pid ' + fields[1] + ')' };
