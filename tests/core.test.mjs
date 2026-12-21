@@ -53,6 +53,37 @@ test('Codex adapter is isolated from ChatGPT Web route selectors', () => {
   assert.ok(adapter.includes('data-thread-id'));
 });
 
+test('theme picker exposes a persistent favorites filter and toggle', () => {
+  const picker = fs.readFileSync(path.join(root, 'src/components/theme-picker.ts'), 'utf8');
+  const entry = fs.readFileSync(path.join(root, 'src/content/codex-entry.ts'), 'utf8');
+  const types = fs.readFileSync(path.join(root, 'src/types.ts'), 'utf8');
+  assert.ok(picker.includes("['favorites', 'Favorites']"));
+  assert.ok(picker.includes("this.activeTab === 'favorites'"));
+  assert.ok(picker.includes('choice-favorite'));
+  assert.ok(entry.includes('onToggleFavorite'));
+  assert.ok(types.includes("'favorites'"));
+});
+
+test('Conversation Dial is circular and only lists accessible Codex conversations', () => {
+  const dial = fs.readFileSync(path.join(root, 'src/components/conversation-dial.ts'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'src/components/shadow-styles.ts'), 'utf8');
+  const adapter = fs.readFileSync(path.join(root, 'src/content/adapters/codex.ts'), 'utf8');
+  assert.ok(dial.includes("setAttribute('role', 'dialog')"));
+  assert.ok(css.includes('border-radius: 50%'));
+  assert.ok(adapter.includes('getConversations()'));
+  assert.ok(adapter.includes('isConversationRoute'));
+});
+
+test('launcher confirms the local desktop process and never enables automation mode', () => {
+  const launcher = fs.readFileSync(path.join(root, 'bin/codex-wallpapers.mjs'), 'utf8');
+  assert.ok(launcher.includes('verifyLinuxListener'));
+  assert.ok(launcher.includes('verifyMacListener'));
+  assert.ok(launcher.includes('verifyWindowsListener'));
+  assert.ok(launcher.includes('127.0.0.1'));
+  assert.ok(launcher.includes('probe?.codexLabel'));
+  assert.ok(!launcher.includes('--enable-automation'));
+});
+
 test('desktop preferences do not depend on Chrome extension APIs', () => {
   const prefs = fs.readFileSync(path.join(root, 'src/storage/preferences.ts'), 'utf8');
   assert.ok(prefs.includes('localStorage.getItem'));
