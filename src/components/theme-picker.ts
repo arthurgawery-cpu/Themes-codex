@@ -463,6 +463,8 @@ export class ThemePickerUI {
     this.pauseBtn.innerHTML = prefs.paused ? PLAY_ICON : PAUSE_ICON;
     this.pauseBtn.classList.toggle('active', prefs.paused);
 
+    if (this.activeTab === 'favorites') this.applyFilter();
+
     for (const [id, card] of this.cardMap) {
       card.classList.toggle('selected', id === prefs.theme);
       const favorite = this.favoriteMap.get(id);
