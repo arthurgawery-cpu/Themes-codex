@@ -522,8 +522,12 @@ async function main() {
         detached: true,
         stdio: 'ignore',
       });
+      await new Promise((resolve, reject) => {
+        child.once('spawn', resolve);
+        child.once('error', reject);
+      });
       child.unref();
-      console.log('Aplicativo iniciado: ' + executable);
+      console.log('Aplicativo iniciado: ' + executable + ' (pid ' + child.pid + ')');
     }
 
     await waitForCdp(args.port);
