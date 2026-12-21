@@ -723,20 +723,23 @@ export const SHARED_SHADOW_CSS = `
     left: 10px;
     top: 50%;
     transform: translateY(-50%) translateX(-16px) scale(0.96);
-    width: 290px;
-    max-height: 76vh;
+    width: min(340px, calc(100vw - 24px), calc(100vh - 24px));
+    height: auto;
+    aspect-ratio: 1;
     z-index: 2147483615;
-    border-radius: 18px;
+    border-radius: 50%;
     border: 1px solid var(--border);
     background: var(--panel);
     backdrop-filter: blur(22px) saturate(1.25);
     box-shadow: var(--shadow);
-    padding: 12px;
+    padding: clamp(24px, 7%, 34px);
     display: flex;
     flex-direction: column;
+    justify-content: center;
     gap: 8px;
     opacity: 0;
     pointer-events: none;
+    overflow: hidden;
     transition: opacity 0.16s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
@@ -766,12 +769,15 @@ export const SHARED_SHADOW_CSS = `
   .dial-list {
     position: relative;
     overflow-y: auto;
-    max-height: 52vh;
+    min-height: 0;
+    flex: 1;
+    max-height: none;
     display: flex;
     flex-direction: column;
     gap: 4px;
-    padding-left: 8px;
-    border-left: 2px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+    padding: 2px 5px;
+    border-left: 0;
+    scrollbar-width: thin;
   }
 
   .dial-item {
@@ -780,7 +786,7 @@ export const SHARED_SHADOW_CSS = `
     color: var(--fg);
     padding: 7px 10px;
     border-radius: 10px;
-    text-align: left;
+    text-align: center;
     font-size: 12px;
     white-space: nowrap;
     overflow: hidden;
@@ -792,7 +798,7 @@ export const SHARED_SHADOW_CSS = `
   .dial-item:hover {
     background: var(--card-hover);
     border-color: var(--accent);
-    transform: translateX(4px);
+    transform: scale(1.015);
   }
 
   .dial-sort {
