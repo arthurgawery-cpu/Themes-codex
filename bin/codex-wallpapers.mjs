@@ -1,187 +1,307 @@
 #!/usr/bin/env node
-/**
- * AI ASCII Wallpapers — Codex Desktop (ChatGPT) Runtime Injector & Launcher
- *
- * Usa apenas a porta padrão do Chrome DevTools Protocol (--remote-debugging-port)
- * para carregar os 110 wallpapers ASCII animados no app desktop Codex/ChatGPT
- * em tempo de execução — sem modificar app.asar, binários ou assinaturas.
- */
-
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(__dirname, '..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BUNDLE_PATH = path.join(ROOT, 'dist-codex', 'codex-wallpapers.js');
 const CATALOG_PATH = path.join(ROOT, 'src', 'themes', 'catalog.ts');
+export const DEFAULT_PORT = 9222;
+const POLL_INTERVAL_MS = 1200;
 
-const DEFAULT_PORT = 9222;
-
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const cmd = argv[0] || 'help';
-  const args = { cmd, port: DEFAULT_PORT, app: '', theme: '', watch: false };
+  const args = { cmd, port: DEFAULT_PORT, app: '', theme: '', watch: true };
   for (let i = 1; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === '--port' && argv[i + 1]) args.port = Number(argv[++i]) || DEFAULT_PORT;
-    else if (a === '--app' && argv[i + 1]) args.app = argv[++i];
-    else if (a === '--watch') args.watch = true;
-    else if (!args.theme && !a.startsWith('-')) args.theme = a;
+    const value = argv[i];
+    if (value === '--port' && argv[i + 1]) args.port = Number(argv[++i]);
+    else if (value === '--app' && argv[i + 1]) args.app = argv[++i];
+    else if (value === '--once') args.watch = false;
+    else if (value === '--watch') args.watch = true;
+    else if (!args.theme && !value.startsWith('-')) args.theme = value;
+  }
+  if (!Number.isInteger(args.port) || args.port < 1024 || args.port > 65535) {
+    throw new Error('A porta CDP deve ser um número entre 1024 e 65535.');
   }
   return args;
 }
 
+export function normalizeLoopbackWebSocket(value, port = DEFAULT_PORT) {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'ws:') return null;
+    if (url.hostname !== '127.0.0.1' && url.hostname !== 'localhost') return null;
+    if (Number(url.port) !== port) return null;
+    url.hostname = '127.0.0.1';
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
 function loadThemes() {
-  const src = fs.readFileSync(CATALOG_PATH, 'utf8');
-  const match = src.match(/export const THEMES: ThemePalette\[\] = (\[[\s\S]*?\]);/);
+  const source = fs.readFileSync(CATALOG_PATH, 'utf8');
+  const match = source.match(/export const THEMES: ThemePalette\[\] = (\[[\s\S]*?\]);/);
   if (!match) throw new Error('Não foi possível ler o catálogo de temas.');
   return JSON.parse(match[1]);
 }
 
-function findCodexExecutable(explicitPath) {
-  if (explicitPath) {
-    if (fs.existsSync(explicitPath)) return explicitPath;
-    throw new Error(`Executável não encontrado: ${explicitPath}`);
+function findOnPath(command) {
+  const suffixes = process.platform === 'win32' ? ['.exe', '.cmd', '.bat', ''] : [''];
+  for (const directory of (process.env.PATH || '').split(path.delimiter)) {
+    if (!directory) continue;
+    for (const suffix of suffixes) {
+      const candidate = path.join(directory, command + suffix);
+      try {
+        fs.accessSync(candidate);
+        return candidate;
+      } catch {}
+    }
   }
+  return null;
+}
+
+export function findCodexExecutable(explicitPath = '') {
+  if (explicitPath) {
+    if (fs.existsSync(explicitPath) && fs.statSync(explicitPath).isFile()) return explicitPath;
+    throw new Error('Executável não encontrado ou não é um arquivo: ' + explicitPath);
+  }
+
   const envPath = process.env.CODEX_APP_PATH || process.env.CHATGPT_APP_PATH;
-  if (envPath && fs.existsSync(envPath)) return envPath;
+  if (envPath && fs.existsSync(envPath) && fs.statSync(envPath).isFile()) return envPath;
 
   const platform = os.platform();
-  const candidates =
-    platform === 'darwin'
+  const candidates = platform === 'darwin'
+    ? [
+        '/Applications/Codex.app/Contents/MacOS/Codex',
+        '/Applications/ChatGPT.app/Contents/MacOS/ChatGPT',
+        path.join(os.homedir(), 'Applications/Codex.app/Contents/MacOS/Codex'),
+        findOnPath('chatgpt'),
+      ]
+    : platform === 'win32'
       ? [
-          '/Applications/Codex.app/Contents/MacOS/Codex',
-          '/Applications/ChatGPT.app/Contents/MacOS/ChatGPT',
-          path.join(os.homedir(), 'Applications/Codex.app/Contents/MacOS/Codex'),
+          path.join(process.env.LOCALAPPDATA || '', 'Programs', 'ChatGPT', 'ChatGPT.exe'),
+          path.join(process.env.ProgramFiles || '', 'ChatGPT', 'ChatGPT.exe'),
+          findOnPath('chatgpt'),
         ]
-      : platform === 'win32'
-        ? [
-            path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Codex', 'Codex.exe'),
-            path.join(process.env.LOCALAPPDATA || '', 'Programs', 'ChatGPT', 'ChatGPT.exe'),
-            path.join(process.env.ProgramFiles || '', 'Codex', 'Codex.exe'),
-            path.join(process.env.ProgramFiles || '', 'ChatGPT', 'ChatGPT.exe'),
-          ]
-        : [
-            '/usr/bin/codex-desktop',
-            '/usr/bin/codex',
-            '/usr/bin/chatgpt',
-            '/opt/Codex/codex',
-            '/opt/codex/codex',
-            '/opt/ChatGPT/chatgpt',
-            '/opt/chatgpt/chatgpt',
-            path.join(os.homedir(), '.local/bin/codex-desktop'),
-            path.join(os.homedir(), '.local/bin/chatgpt'),
-            path.join(os.homedir(), 'Applications/Codex.AppImage'),
-          ];
+      : [
+          '/usr/bin/chatgpt',
+          '/usr/local/bin/chatgpt',
+          '/opt/chatgpt/chatgpt',
+          '/opt/ChatGPT/chatgpt',
+          findOnPath('chatgpt'),
+        ];
 
-  for (const c of candidates) {
-    if (c && fs.existsSync(c)) return c;
+  for (const candidate of candidates) {
+    if (candidate && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
   }
   return null;
 }
 
 function exportCodexThemeString(themeId) {
   const themes = loadThemes();
-  const t = themes.find((x) => x.id === themeId) || themes.find((x) => x.id === 'aurora');
-  if (!t) throw new Error(`Tema não encontrado: ${themeId}`);
+  const theme = themes.find((item) => item.id === themeId) || themes.find((item) => item.id === 'aurora');
+  if (!theme) throw new Error('Tema não encontrado: ' + themeId);
   const payload = {
-    codeThemeId: t.light ? 'github-light' : 'github-dark',
+    codeThemeId: theme.light ? 'github-light' : 'github-dark',
     theme: {
-      accent: t.accent,
-      contrast: t.light ? 45 : 60,
-      fonts: {
-        code: null,
-        ui: null,
-      },
-      ink: t.fg,
+      accent: theme.accent,
+      contrast: theme.light ? 45 : 60,
+      fonts: { code: null, ui: null },
+      ink: theme.fg,
       opaqueWindows: false,
       semanticColors: {
-        diffAdded: t.light ? '#1a7f37' : '#3fb950',
-        diffRemoved: t.light ? '#cf222e' : '#f85149',
-        skill: t.accent,
+        diffAdded: theme.light ? '#1a7f37' : '#3fb950',
+        diffRemoved: theme.light ? '#cf222e' : '#f85149',
+        skill: theme.accent,
       },
-      surface: t.panel,
+      surface: theme.panel,
     },
-    variant: t.light ? 'light' : 'dark',
+    variant: theme.light ? 'light' : 'dark',
   };
-  return `codex-theme-v1:${JSON.stringify(payload)}`;
+  return 'codex-theme-v1:' + JSON.stringify(payload);
 }
 
 async function fetchTargets(port) {
-  const res = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(2000) });
-  if (!res.ok) throw new Error(`CDP HTTP ${res.status}`);
-  const list = await res.json();
-  return list.filter((t) => t.type === 'page' && t.webSocketDebuggerUrl);
+  const response = await fetch('http://127.0.0.1:' + port + '/json/list', {
+    signal: AbortSignal.timeout(2000),
+  });
+  if (!response.ok) throw new Error('CDP HTTP ' + response.status);
+  const list = await response.json();
+  if (!Array.isArray(list)) throw new Error('Resposta CDP inválida.');
+  return list
+    .filter((target) => target && target.type === 'page' && target.id && target.webSocketDebuggerUrl)
+    .map((target) => ({
+      ...target,
+      loopbackWebSocketUrl: normalizeLoopbackWebSocket(target.webSocketDebuggerUrl, port),
+    }))
+    .filter((target) => target.loopbackWebSocketUrl);
 }
 
 async function cdpSend(wsUrl, method, params = {}) {
+  const parsed = new URL(wsUrl);
+  const safeUrl = normalizeLoopbackWebSocket(wsUrl, Number(parsed.port));
+  if (!safeUrl) throw new Error('Endpoint WebSocket CDP fora do loopback 127.0.0.1.');
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(wsUrl);
+    const socket = new WebSocket(safeUrl);
     const id = 1;
-    const timer = setTimeout(() => {
-      ws.close();
-      reject(new Error(`Timeout em ${method}`));
-    }, 8000);
-
-    ws.addEventListener('open', () => {
-      ws.send(JSON.stringify({ id, method, params }));
-    });
-    ws.addEventListener('message', (ev) => {
+    let settled = false;
+    const finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { socket.close(); } catch {}
+      if (error) reject(error);
+      else resolve(value);
+    };
+    const timer = setTimeout(() => finish(new Error('Timeout em ' + method)), 8000);
+    socket.addEventListener('open', () => {
+      socket.send(JSON.stringify({ id, method, params }));
+    }, { once: true });
+    socket.addEventListener('message', (event) => {
       try {
-        const msg = JSON.parse(String(ev.data));
-        if (msg.id === id) {
-          clearTimeout(timer);
-          ws.close();
-          if (msg.error) reject(new Error(msg.error.message || JSON.stringify(msg.error)));
-          else resolve(msg.result);
-        }
-      } catch (err) {
-        clearTimeout(timer);
-        ws.close();
-        reject(err);
+        const message = JSON.parse(String(event.data));
+        if (message.id !== id) return;
+        if (message.error) finish(new Error(message.error.message || JSON.stringify(message.error)));
+        else finish(null, message.result);
+      } catch (error) {
+        finish(error instanceof Error ? error : new Error(String(error)));
       }
     });
-    ws.addEventListener('error', (err) => {
-      clearTimeout(timer);
-      reject(err);
-    });
+    socket.addEventListener('error', () => finish(new Error('Falha na conexão WebSocket CDP.')), { once: true });
+    socket.addEventListener('close', () => {
+      if (!settled) finish(new Error('Conexão CDP encerrada antes da resposta.'));
+    }, { once: true });
   });
 }
 
-async function injectIntoTargets(port) {
-  if (!fs.existsSync(BUNDLE_PATH)) {
-    throw new Error(`Bundle não encontrado: ${BUNDLE_PATH}. Execute: npm run build:codex`);
-  }
-  const source = fs.readFileSync(BUNDLE_PATH, 'utf8');
+function codexProbeExpression() {
+  return [
+    '(() => {',
+    '  const name = (element) => [element.getAttribute("aria-label"), element.getAttribute("title"), element.innerText, element.textContent].filter(Boolean).join(" ").replace(/\\\\s+/g, " ").trim();',
+    '  const navItems = Array.from(document.querySelectorAll("nav, [role=navigation], [role=tab], button, [role=button]"));',
+    '  const controls = Array.from(document.querySelectorAll("button, [role=button], a"));',
+    '  const codexLabel = /\\\\bcodex\\\\b/i.test(document.title) || navItems.some((element) => /^codex$/i.test(name(element)) || (/\\\\bcodex\\\\b/i.test(name(element)) && (element.closest("nav, [role=navigation]") || element.getAttribute("role") === "tab")));',
+    '  const taskAction = controls.some((element) => /new task|start task|create task|new thread|nova tarefa|iniciar tarefa|criar tarefa|nova conversa|nova thread/i.test(name(element)));',
+    '  const host = location.hostname.toLowerCase();',
+    '  const officialHost = host === "chatgpt.com" || host.endsWith(".chatgpt.com");',
+    '  return { title: document.title, url: location.href, host, codexLabel, taskAction, installed: !!window.__aiAsciiWallpapersCodexLoaded };',
+    '})()',
+  ].join('\\n');
+}
+
+async function inspectTarget(target) {
+  const result = await cdpSend(target.loopbackWebSocketUrl, 'Runtime.evaluate', {
+    expression: codexProbeExpression(),
+    returnByValue: true,
+    awaitPromise: false,
+  });
+  const probe = result?.result?.value || null;
+  const host = String(probe?.host || '').toLowerCase();
+  const officialHost = host === 'chatgpt.com' || host.endsWith('.chatgpt.com');
+  return {
+    probe,
+    isCodex: Boolean(officialHost && probe?.codexLabel && probe?.taskAction),
+  };
+}
+
+async function injectIntoTargets(port, source) {
   const targets = await fetchTargets(port);
   if (!targets.length) {
-    throw new Error(`Nenhuma janela encontrada em http://127.0.0.1:${port}`);
+    console.log('CDP ativo, mas nenhuma janela de página está disponível.');
+    return 0;
   }
+
+  let injected = 0;
   for (const target of targets) {
-    await cdpSend(target.webSocketDebuggerUrl, 'Page.enable');
-    await cdpSend(target.webSocketDebuggerUrl, 'Page.addScriptToEvaluateOnNewDocument', { source });
-    await cdpSend(target.webSocketDebuggerUrl, 'Runtime.evaluate', {
-      expression: source,
-      awaitPromise: false,
-    });
-    console.log(`✔ Injetado em: ${target.title || target.url}`);
+    try {
+      const inspected = await inspectTarget(target);
+      if (!inspected.isCodex) {
+        console.log('Ignorado (Codex não confirmado): ' + (target.title || target.url));
+        continue;
+      }
+      if (inspected.probe?.installed) continue;
+      await cdpSend(target.loopbackWebSocketUrl, 'Runtime.evaluate', {
+        expression: source,
+        awaitPromise: false,
+        returnByValue: false,
+      });
+      console.log('Wallpaper injetado na superfície Codex: ' + (target.title || target.url));
+      injected++;
+    } catch (error) {
+      console.warn('Falha ao inspecionar ' + (target.title || target.url) + ': ' + error.message);
+    }
+  }
+  return injected;
+}
+
+async function waitForCdp(port, timeoutMs = 30000) {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    try {
+      const targets = await fetchTargets(port);
+      if (targets.length) return targets;
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+  throw new Error(
+    'CDP não ficou disponível em 127.0.0.1:' + port +
+    '. Esta versão do aplicativo pode não aceitar --remote-debugging-port; nenhuma injeção foi feita.'
+  );
+}
+
+async function watchTargets(port, source, signal) {
+  let connected = false;
+  const reported = new Map();
+  while (!signal.aborted) {
+    try {
+      const targets = await fetchTargets(port);
+      if (!connected) console.log('CDP conectado em 127.0.0.1:' + port + '. Monitorando janelas e navegações...');
+      connected = true;
+      for (const target of targets) {
+        try {
+          const inspected = await inspectTarget(target);
+          if (!inspected.isCodex) {
+            const key = target.id + ':not-codex';
+            const last = reported.get(key) || 0;
+            if (Date.now() - last > 15000) {
+              console.log('Aguardando a interface Codex nesta janela: ' + (target.title || target.url));
+              reported.set(key, Date.now());
+            }
+            continue;
+          }
+          if (inspected.probe?.installed) continue;
+          await cdpSend(target.loopbackWebSocketUrl, 'Runtime.evaluate', {
+            expression: source,
+            awaitPromise: false,
+            returnByValue: false,
+          });
+          console.log('Wallpaper aplicado/reaplicado: ' + (target.title || target.url));
+        } catch (error) {
+          console.warn('Janela CDP temporariamente indisponível: ' + error.message);
+        }
+      }
+    } catch {
+      if (connected) console.warn('CDP desconectado. Aguardando o aplicativo voltar...');
+      connected = false;
+    }
+    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
   }
 }
 
-async function waitForCdp(port, timeoutMs = 20000) {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    try {
-      const targets = await fetchTargets(port);
-      if (targets.length > 0) return targets;
-    } catch {
-      // keep polling briefly until app finishes starting
-    }
-    await new Promise((r) => setTimeout(r, 400));
+async function runWatcher(port, source) {
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  try {
+    await watchTargets(port, source, controller.signal);
+  } finally {
+    process.removeListener('SIGINT', stop);
+    process.removeListener('SIGTERM', stop);
   }
-  throw new Error(`Timeout aguardando porta CDP ${port}`);
 }
 
 async function main() {
@@ -189,77 +309,110 @@ async function main() {
 
   if (args.cmd === 'list-themes') {
     const themes = loadThemes();
-    for (const t of themes) {
-      console.log(`${t.id.padEnd(18)} | ${(t.light ? 'Light' : 'Dark ').padEnd(5)} | ${t.category.padEnd(11)} | ${t.name}`);
+    for (const theme of themes) {
+      console.log(
+        theme.id.padEnd(18) + ' | ' +
+        (theme.light ? 'Light' : 'Dark ').padEnd(5) + ' | ' +
+        theme.category.padEnd(11) + ' | ' + theme.name
+      );
     }
-    console.log(`\nTotal: ${themes.length} temas (${themes.filter((t) => t.light).length} claros, ${themes.filter((t) => !t.light).length} escuros)`);
+    console.log(
+      '\\nTotal: ' + themes.length + ' temas (' +
+      themes.filter((theme) => theme.light).length + ' claros, ' +
+      themes.filter((theme) => !theme.light).length + ' escuros)'
+    );
     return;
   }
 
   if (args.cmd === 'export-theme') {
-    const themeId = args.theme || 'aurora';
-    console.log(exportCodexThemeString(themeId));
+    console.log(exportCodexThemeString(args.theme || 'aurora'));
+    console.warn('Compatibilidade da importação depende da versão instalada do Codex; este comando apenas exporta o payload.');
     return;
   }
 
   if (args.cmd === 'status') {
     try {
       const targets = await fetchTargets(args.port);
-      console.log(`CDP ativo em 127.0.0.1:${args.port} (${targets.length} janela(s)):`);
-      for (const t of targets) console.log(`  - ${t.title || t.url}`);
+      console.log('CDP local ativo em 127.0.0.1:' + args.port + ' (' + targets.length + ' página(s)):');
+      for (const target of targets) {
+        try {
+          const inspected = await inspectTarget(target);
+          console.log(
+            '  - ' + (inspected.isCodex ? '[Codex confirmado] ' : '[não confirmado] ') +
+            (target.title || target.url)
+          );
+        } catch {
+          console.log('  - [não inspecionado] ' + (target.title || target.url));
+        }
+      }
     } catch {
-      console.log(`Nenhum app Codex/ChatGPT com CDP ativo na porta ${args.port}.`);
+      console.log('Nenhuma instância CDP local encontrada em 127.0.0.1:' + args.port + '.');
     }
     return;
   }
 
-  if (args.cmd === 'attach') {
-    await injectIntoTargets(args.port);
-    return;
-  }
-
-  if (args.cmd === 'launch') {
-    const exe = findCodexExecutable(args.app);
-    if (!exe) {
-      console.error('App desktop Codex/ChatGPT não encontrado automaticamente.');
-      console.error('Informe o caminho manualmente:');
-      console.error('  node bin/codex-wallpapers.mjs launch --app /caminho/para/o/Codex');
-      process.exit(1);
+  if (args.cmd === 'attach' || args.cmd === 'launch') {
+    if (!fs.existsSync(BUNDLE_PATH)) {
+      throw new Error('Bundle não encontrado: ' + BUNDLE_PATH + '. Execute: npm run build:codex');
     }
-    console.log(`Iniciando ${exe} com --remote-debugging-port=${args.port}...`);
-    const child = spawn(exe, [`--remote-debugging-port=${args.port}`], {
-      detached: true,
-      stdio: 'ignore',
-    });
-    child.unref();
+    const source = fs.readFileSync(BUNDLE_PATH, 'utf8');
 
-    await waitForCdp(args.port, 25000);
-    await injectIntoTargets(args.port);
-    console.log('\nPronto! Pressione Ctrl+Alt+W no Codex para abrir o seletor de temas (Alt+Shift+S para configurações).');
+    if (args.cmd === 'launch') {
+      let endpointInUse = false;
+      try {
+        await fetchTargets(args.port);
+        endpointInUse = true;
+      } catch {}
+      if (endpointInUse) {
+        throw new Error(
+          'A porta 127.0.0.1:' + args.port +
+          ' já está em uso. Por segurança, não vou assumir que pertence ao Codex. Use attach somente se o app foi iniciado por você com essa porta.'
+        );
+      }
+
+      const executable = findCodexExecutable(args.app);
+      if (!executable) {
+        throw new Error(
+          'Aplicativo ChatGPT/Codex Desktop não encontrado. Informe o binário com --app /caminho/para/chatgpt.'
+        );
+      }
+      const child = spawn(executable, [
+        '--remote-debugging-address=127.0.0.1',
+        '--remote-debugging-port=' + args.port,
+      ], {
+        detached: true,
+        stdio: 'ignore',
+      });
+      child.unref();
+      console.log('Aplicativo iniciado: ' + executable);
+    }
+
+    await waitForCdp(args.port);
+    const count = await injectIntoTargets(args.port, source);
+    if (!count) {
+      console.log('Nenhuma janela foi alterada. O bundle só é injetado após confirmação da interface Codex.');
+    }
+    if (args.watch) await runWatcher(args.port, source);
     return;
   }
 
-  console.log(`AI ASCII Wallpapers — Codex Desktop (ChatGPT)
-
-Uso:
-  node bin/codex-wallpapers.mjs launch [--app /caminho/Codex] [--port 9222]
-      Abre o app Codex com depuração local (sem modificar app.asar) e injeta os 110 temas ASCII.
-
-  node bin/codex-wallpapers.mjs attach [--port 9222]
-      Injeta os 110 temas em uma janela do Codex já aberta com --remote-debugging-port=9222.
-
-  node bin/codex-wallpapers.mjs status [--port 9222]
-      Verifica se o Codex está acessível via CDP.
-
-  node bin/codex-wallpapers.mjs export-theme <id>
-      Gera uma string nativa codex-theme-v1:{...} para importar em Settings → Appearance → Import.
-
-  node bin/codex-wallpapers.mjs list-themes
-      Lista todos os 110 temas disponíveis (29 claros, 81 escuros).
-`);
+  console.log(
+    'AI ASCII Wallpapers — Codex Desktop\\n\\n' +
+    'Uso:\\n' +
+    '  node bin/codex-wallpapers.mjs launch [--app /caminho/chatgpt] [--port 9222] [--once]\\n' +
+    '  node bin/codex-wallpapers.mjs attach [--port 9222] [--once]\\n' +
+    '  node bin/codex-wallpapers.mjs status [--port 9222]\\n' +
+    '  node bin/codex-wallpapers.mjs export-theme <id>\\n' +
+    '  node bin/codex-wallpapers.mjs list-themes\\n\\n' +
+    'launch/attach monitoram por padrão novas janelas, recarregamentos e reinicializações.\\n' +
+    'A comunicação CDP é limitada a 127.0.0.1 e só injeta após confirmar sinais visíveis do Codex.'
+  );
 }
 
-main().catch((err) => {
-  console.error('Erro:', err.message || err);
-  process.exit(1);
-});
+const invokedPath = process.argv[1] ? path.resolve(process.argv[1]) : '';
+if (invokedPath === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error('Erro: ' + (error?.message || error));
+    process.exitCode = 1;
+  });
+}
