@@ -1,4 +1,4 @@
-export type PlatformId = 'chatgpt' | 'claude' | 'unknown';
+export type PlatformId = 'codex';
 
 export type GlyphStyle = 'ascii' | 'braille' | 'blocks' | 'katakana';
 export type GridDensity = 'fine' | 'normal' | 'chunky';
@@ -13,7 +13,7 @@ export type ThemeCategoryId =
   | 'weather'
   | 'technology';
 
-export type ThemeFilterTab = 'all' | 'dark' | 'light' | 'minimal';
+export type ThemeFilterTab = 'all' | 'dark' | 'light' | 'minimal' | 'favorites';
 export type CustomMediaMode = 'ascii' | 'picture';
 export type DialSortOrder = 'recent' | 'oldest' | 'alpha';
 export type ChatWidthMode = 'normal' | 'wide' | 'full';
@@ -58,50 +58,43 @@ export interface CustomPaletteOverride {
 }
 
 export interface Preferences {
-  // Wallpaper
-  theme: string; // theme id or 'off'
+  theme: string;
   paused: boolean;
-  intensity: number; // 0.1 - 1.5
-  brightness: number; // 0.4 - 1.6
-  contrast: number; // 0.5 - 1.8
-  speed: number; // 0.1 - 2.5
-  opacity: number; // 0.1 - 1.0
-  saturation: number; // 0 - 2.0
+  intensity: number;
+  brightness: number;
+  contrast: number;
+  speed: number;
+  opacity: number;
+  saturation: number;
   glyphs: GlyphStyle;
   density: GridDensity;
   maskMode: MaskMode;
   favorites: string[];
 
-  // Your Background
   customMode: CustomMediaMode;
-  customDim: number; // 0 - 0.85
+  customDim: number;
   customAutoPalette: boolean;
-  customContrast: number; // 0.5 - 2.0
+  customContrast: number;
 
-  // Appearance
   themeApp: boolean;
-  transparency: number; // 0.2 - 0.98
+  transparency: number;
   chatWidth: ChatWidthMode;
-  textScale: number; // 0.85 - 1.25
+  textScale: number;
 
-  // Conversations (Dial)
   dialEnabled: boolean;
   dialSort: DialSortOrder;
   dialAnimations: boolean;
-  dialEdgeWidth: number; // 10 - 36 px
+  dialEdgeWidth: number;
 
-  // Activity (AI Reactivity)
   reactToAI: boolean;
-  reactionIntensity: number; // 0.2 - 2.0
+  reactionIntensity: number;
   completionRipple: boolean;
 
-  // Performance
-  targetFps: number; // 15 - 60 (default 30)
-  backgroundThrottle: boolean; // lower FPS when hidden/unfocused
-  economyMode: boolean; // reduce density/effects
+  targetFps: number;
+  backgroundThrottle: boolean;
+  economyMode: boolean;
   respectReducedMotion: boolean;
 
-  // Updates
   autoCheckUpdates: boolean;
   lastUpdateCheck: number;
 }
