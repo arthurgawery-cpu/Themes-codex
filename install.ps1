@@ -11,6 +11,12 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
   Write-Error "Node.js 18+ não encontrado. Instale em https://nodejs.org e tente novamente."
 }
 
+$NodeVersion = (node -p "process.versions.node")
+$NodeMajor = [int]($NodeVersion.Split('.')[0])
+if ($NodeMajor -lt 22) {
+  throw "Node.js 22+ é necessário (detectado v$NodeVersion)."
+}
+
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
   Write-Error "Git não encontrado. Instale o Git ou baixe o ZIP do repositório."
 }
