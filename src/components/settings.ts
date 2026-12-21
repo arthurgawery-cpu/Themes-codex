@@ -379,7 +379,7 @@ export class SettingsModalUI {
       this.makeRangeRow('conversations', 'Largura da área de detecção', 'Faixa sensível ao cursor na lateral esquerda.', 'borda largura edge dial', p.dialEdgeWidth, 10, 36, 2, (v) => `${v}px`, (dialEdgeWidth) => upd({ dialEdgeWidth })),
 
       // Activity (AI Reactivity) page
-      this.makeToggleRow('activity', 'React to AI', 'Acelera e ilumina o cenário enquanto ChatGPT ou Claude estiverem gerando uma resposta.', 'react ai reatividade gerando agent', p.reactToAI, (reactToAI) => upd({ reactToAI })),
+      this.makeToggleRow('activity', 'React to Codex', 'Acelera e ilumina o cenário enquanto o agente Codex está executando uma tarefa.', 'react ai reatividade gerando agent', p.reactToAI, (reactToAI) => upd({ reactToAI })),
       this.makeRangeRow('activity', 'Intensidade das reações', 'Controla o quanto a animação acelera e brilha durante a geração.', 'intensidade reacao ai', p.reactionIntensity, 0.2, 2.0, 0.1, (v) => `${v.toFixed(1)}x`, (reactionIntensity) => upd({ reactionIntensity })),
       this.makeToggleRow('activity', 'Efeito de conclusão (Ripple)', 'Executa uma onda visual ao finalizar uma resposta.', 'ripple conclusao onda fim', p.completionRipple, (completionRipple) => upd({ completionRipple })),
 
@@ -393,7 +393,7 @@ export class SettingsModalUI {
       {
         page: 'updates',
         label: 'AI ASCII Wallpapers v1.0.0',
-        desc: 'Extensão Manifest V3 local e privada para ChatGPT e Claude. Nenhum dado de conversa é enviado para servidores externos.',
+        desc: 'Integração local experimental para o Codex Desktop. Nenhum prompt, arquivo ou conversa é enviado para servidores externos.',
         keywords: 'versao update atualizacao info sobre',
         render: (c) => {
           const btn = document.createElement('button');
