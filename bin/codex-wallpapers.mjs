@@ -192,6 +192,26 @@ function codexProbeExpression() {
   ].join("\n");
 }
 
+async function verifyDesktopProcess(port) {
+  try {
+    const response = await fetch('http://127.0.0.1:' + port + '/json/version', {
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!response.ok) return { verified: false, executable: '' };
+    const version = await response.json();
+    const browserWs = normalizeLoopbackWebSocket(version?.webSocketDebuggerUrl, port);
+    if (!browserWs) return { verified: false, executable: '' };
+    const commandLine = await cdpSend(browserWs, 'Browser.getBrowserCommandLine');
+    const args = Array.isArray(commandLine?.arguments) ? commandLine.arguments : [];
+    const executable = args.find((arg) =>
+      /(?:^|[\/\\])(?:chatgpt|codex)(?:\.exe)?$/i.test(String(arg))
+    ) || '';
+    return { verified: Boolean(executable), executable: String(executable) };
+  } catch {
+    return { verified: false, executable: '' };
+  }
+}
+
 async function inspectTarget(target) {
   const result = await cdpSend(target.loopbackWebSocketUrl, 'Runtime.evaluate', {
     expression: codexProbeExpression(),
@@ -208,6 +228,11 @@ async function inspectTarget(target) {
 }
 
 async function injectIntoTargets(port, source) {
+  const runtime = await verifyDesktopProcess(port);
+  if (!runtime.verified) {
+    console.warn('CDP respondeu, mas o processo não foi identificado como ChatGPT/Codex Desktop. Nenhuma injeção será feita.');
+    return 0;
+  }
   const targets = await fetchTargets(port);
   if (!targets.length) {
     console.log('CDP ativo, mas nenhuma janela de página está disponível.');
@@ -254,11 +279,24 @@ async function waitForCdp(port, timeoutMs = 30000) {
 
 async function watchTargets(port, source, signal) {
   let connected = false;
+  let runtimeVerified = false;
+  let runtimeCheckedAt = 0;
   const reported = new Map();
   while (!signal.aborted) {
     try {
+      if (!runtimeVerified || Date.now() - runtimeCheckedAt > 8000) {
+        const runtime = await verifyDesktopProcess(port);
+        runtimeVerified = runtime.verified;
+        runtimeCheckedAt = Date.now();
+      }
+      if (!runtimeVerified) {
+        if (connected) console.warn('A identidade do processo desktop não pôde ser confirmada. A injeção foi suspensa.');
+        connected = false;
+        await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+        continue;
+      }
       const targets = await fetchTargets(port);
-      if (!connected) console.log('CDP conectado em 127.0.0.1:' + port + '. Monitorando janelas e navegações...');
+      if (!connected) console.log('CDP conectado ao processo ChatGPT/Codex Desktop em 127.0.0.1:' + port + '. Monitorando janelas e navegações...');
       connected = true;
       for (const target of targets) {
         try {
@@ -332,7 +370,13 @@ async function main() {
 
   if (args.cmd === 'status') {
     try {
+      const runtime = await verifyDesktopProcess(args.port);
+      if (!runtime.verified) {
+        console.log('CDP respondeu em 127.0.0.1:' + args.port + ', mas não foi possível confirmar o processo ChatGPT/Codex Desktop.');
+        return;
+      }
       const targets = await fetchTargets(args.port);
+      console.log('Processo desktop confirmado: ' + runtime.executable);
       console.log('CDP local ativo em 127.0.0.1:' + args.port + ' (' + targets.length + ' página(s)):');
       for (const target of targets) {
         try {
