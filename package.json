@@ -8,8 +8,8 @@
     "build:codex": "node scripts/build-codex.mjs",
     "start:codex": "node bin/codex-wallpapers.mjs launch",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/*.test.mjs",
-    "package": "npm run typecheck && npm run build:codex && npm run test && node scripts/package-codex-release.mjs"
+    "test": "npm run build:codex && node --test tests/*.test.mjs",
+    "package": "npm run typecheck && npm test && node scripts/package-codex-release.mjs"
   },
   "devDependencies": {
     "@types/chrome": "^0.0.287",
