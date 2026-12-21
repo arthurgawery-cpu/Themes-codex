@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -192,24 +192,118 @@ function codexProbeExpression() {
   ].join("\n");
 }
 
-async function verifyDesktopProcess(port) {
+function isChatGptExecutable(executable, commandLine = '') {
+  const name = path.basename(String(executable || '')).toLowerCase();
+  if (/^(chatgpt|codex)(?:\.exe)?$/.test(name)) return true;
+  return /(?:^|[\/\\])(?:chatgpt|codex)(?:\.exe)?(?:\s|$)/i.test(String(commandLine || ''));
+}
+
+function verifyLinuxListener(port) {
+  const socketInodes = new Set();
   try {
-    const response = await fetch('http://127.0.0.1:' + port + '/json/version', {
-      signal: AbortSignal.timeout(2000),
-    });
-    if (!response.ok) return { verified: false, executable: '' };
-    const version = await response.json();
-    const browserWs = normalizeLoopbackWebSocket(version?.webSocketDebuggerUrl, port);
-    if (!browserWs) return { verified: false, executable: '' };
-    const commandLine = await cdpSend(browserWs, 'Browser.getBrowserCommandLine');
-    const args = Array.isArray(commandLine?.arguments) ? commandLine.arguments : [];
-    const executable = args.find((arg) =>
-      /(?:^|[\/\\])(?:chatgpt|codex)(?:\.exe)?$/i.test(String(arg))
-    ) || '';
-    return { verified: Boolean(executable), executable: String(executable) };
+    const rows = fs.readFileSync('/proc/net/tcp', 'utf8').trim().split('\n').slice(1);
+    for (const row of rows) {
+      const fields = row.trim().split(/\s+/);
+      const localAddress = fields[1] || '';
+      const state = fields[3] || '';
+      const inode = fields[9] || '';
+      const [ip, hexPort] = localAddress.split(':');
+      if (ip === '0100007F' && state === '0A' && parseInt(hexPort || '', 16) === port && inode) {
+        socketInodes.add(inode);
+      }
+    }
   } catch {
     return { verified: false, executable: '' };
   }
+  if (!socketInodes.size) return { verified: false, executable: '' };
+
+  try {
+    for (const pid of fs.readdirSync('/proc').filter((value) => /^\d+$/.test(value))) {
+      const fdPath = '/proc/' + pid + '/fd';
+      let ownsListener = false;
+      try {
+        for (const fd of fs.readdirSync(fdPath)) {
+          const target = fs.readlinkSync(path.join(fdPath, fd));
+          const match = target.match(/^socket:\[(\d+)\]$/);
+          if (match && socketInodes.has(match[1])) {
+            ownsListener = true;
+            break;
+          }
+        }
+      } catch {
+        continue;
+      }
+      if (!ownsListener) continue;
+
+      let executable = '';
+      let commandLine = '';
+      try { executable = fs.readlinkSync('/proc/' + pid + '/exe'); } catch {}
+      try {
+        commandLine = fs.readFileSync('/proc/' + pid + '/cmdline', 'utf8').replace(/\0/g, ' ');
+      } catch {}
+      if (isChatGptExecutable(executable, commandLine)) {
+        return { verified: true, executable: executable || commandLine };
+      }
+    }
+  } catch {}
+  return { verified: false, executable: '' };
+}
+
+function verifyMacListener(port) {
+  try {
+    const output = execFileSync('lsof', [
+      '-nP', '-iTCP:' + port, '-sTCP:LISTEN',
+    ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    for (const line of output.split('\n').slice(1)) {
+      if (!/(?:127\.0\.0\.1|localhost):' + port + '(?:\s|$)/i.test(line)) continue;
+      const fields = line.trim().split(/\s+/);
+      if (isChatGptExecutable(fields[0])) {
+        return { verified: true, executable: fields[0] + ' (pid ' + fields[1] + ')' };
+      }
+      const pid = fields[1];
+      if (!/^\d+$/.test(pid || '')) continue;
+      const command = execFileSync('ps', ['-p', pid, '-o', 'command='], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim();
+      if (isChatGptExecutable(fields[0], command)) {
+        return { verified: true, executable: command };
+      }
+    }
+  } catch {}
+  return { verified: false, executable: '' };
+}
+
+function verifyWindowsListener(port) {
+  try {
+    const output = execFileSync('netstat', ['-ano', '-p', 'tcp'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const pids = new Set();
+    for (const line of output.split('\n')) {
+      const match = line.trim().match(new RegExp('^TCP\\s+127\\.0\\.0\\.1:' + port + '\\s+\\S+\\s+LISTENING\\s+(\\d+)$', 'i'));
+      if (match) pids.add(match[1]);
+    }
+    for (const pid of pids) {
+      const output = execFileSync('tasklist', ['/FI', 'PID eq ' + pid, '/FO', 'CSV', '/NH'], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      const name = output.split(',')[0]?.replace(/^"/, '').replace(/"$/, '') || '';
+      if (isChatGptExecutable(name)) {
+        return { verified: true, executable: name + ' (pid ' + pid + ')' };
+      }
+    }
+  } catch {}
+  return { verified: false, executable: '' };
+}
+
+async function verifyDesktopProcess(port) {
+  if (process.platform === 'linux') return verifyLinuxListener(port);
+  if (process.platform === 'darwin') return verifyMacListener(port);
+  if (process.platform === 'win32') return verifyWindowsListener(port);
+  return { verified: false, executable: '' };
 }
 
 async function inspectTarget(target) {
