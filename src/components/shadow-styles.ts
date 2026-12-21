@@ -24,7 +24,7 @@ export const SHARED_SHADOW_CSS = `
   /* Floating Themes Button */
   .fab-btn {
     position: fixed;
-    top: 14px;
+    top: 62px;
     right: 16px;
     z-index: 2147483600;
     display: inline-flex;
@@ -84,7 +84,7 @@ export const SHARED_SHADOW_CSS = `
   /* Docked Right Theme Picker */
   .picker {
     position: fixed;
-    top: 56px;
+    top: 104px;
     right: 16px;
     bottom: 16px;
     width: min(370px, calc(100vw - 32px));
@@ -210,7 +210,7 @@ export const SHARED_SHADOW_CSS = `
 
   .tabs {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 4px;
     background: var(--card);
     padding: 3px;
@@ -284,7 +284,40 @@ export const SHARED_SHADOW_CSS = `
     display: none;
   }
 
+  .choice-wrap {
+    position: relative;
+    min-width: 0;
+  }
+
+  .choice-favorite {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    z-index: 2;
+    width: 25px;
+    height: 25px;
+    border: 1px solid rgba(255,255,255,0.24);
+    border-radius: 7px;
+    background: rgba(8,12,18,0.72);
+    color: #fff;
+    font-size: 17px;
+    line-height: 1;
+    cursor: pointer;
+    backdrop-filter: blur(8px);
+  }
+
+  .choice-favorite[aria-pressed="true"] {
+    color: #ffd166;
+    border-color: rgba(255,209,102,0.7);
+  }
+
+  .choice-favorite:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
   .choice {
+    width: 100%;
     position: relative;
     display: flex;
     flex-direction: column;
