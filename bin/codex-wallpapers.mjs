@@ -189,7 +189,7 @@ function codexProbeExpression() {
     '  const officialHost = host === "chatgpt.com" || host.endsWith(".chatgpt.com");',
     '  return { title: document.title, url: location.href, host, codexLabel, taskAction, installed: !!window.__aiAsciiWallpapersCodexLoaded };',
     '})()',
-  ].join("\\n");
+  ].join("\n");
 }
 
 async function inspectTarget(target) {
